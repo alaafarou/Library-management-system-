@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+
+# Build / compiled output
+dist/
+build/
+*.tsbuildinfo
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE / editor
+.idea/
+*.swp
+*.swo
+*~
+
+# Test / coverage
+coverage/
+.nyc_output/
+
+# Optional: local uploads / temp (adjust if you commit these)
+uploads/
+tmp/
+temp/
+
+# Misc
+*.local
