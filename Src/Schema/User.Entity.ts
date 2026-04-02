@@ -11,7 +11,7 @@ import {
 } from "typeorm";
 import { GenerateHash } from "../Utilis/Security/hash";
 import { Otp } from "./Otp.Entity";
-import { providerEnum, RoleEnum, StatusEnum } from "../Utilis/Enums";
+import {  RoleEnum, StatusEnum } from "../Utilis/Enums";
 import { Token } from "./Token.Entity";
 import type { Borrowing } from "./Borrowing.Entity";
 

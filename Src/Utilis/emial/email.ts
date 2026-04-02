@@ -4,7 +4,6 @@ import Mail from "nodemailer/lib/mailer"
 export enum OtpEnum {
     confirmEmail = "confirmEmail",
     Forgotpassword = "Forgotpassword",
-    OpenCourse = "OpenCourse"
 }
 
 

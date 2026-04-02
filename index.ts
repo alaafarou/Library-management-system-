@@ -6,6 +6,8 @@ import "reflect-metadata"
 import AuthRouter from "./Src/Modules/AuthModule/AuthRouter"
 import BookRouter from "./Src/Modules/Books/Book.router"
 import BorrowRouter from "./Src/Modules/Borrow/Borrow.router"
+import dotenv from "dotenv"
+dotenv.config({path:".env"})
 
 
 
