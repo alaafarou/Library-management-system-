@@ -9,31 +9,34 @@ import { Token } from "../Schema/Token.Entity"
 export let AppDataSource: DataSource | null = null
 
 
-// singlton Datasource connection
-export const DBconnection = async () => {
+// singleton DataSource connection
+export const DBconnection = async (): Promise<DataSource> => {
 
-    if (!AppDataSource) {
+    if (!AppDataSource?.isInitialized) {
 
-        AppDataSource = new DataSource({
+        const ds = new DataSource({
             type: "mysql",
-            host: "localhost",
-            port: 3306,
-            username: "test",
-            password: "test",
-            database: "test",
+            host: process.env.DB_HOST ?? "localhost",
+            port: Number(process.env.DB_PORT) || 3306,
+            username: process.env.DB_USER ?? "root",
+            password: process.env.DB_PASSWORD ?? "",
+            database: process.env.DB_NAME ?? "library",
             entities: [User, Book, Borrowing, Otp, Token],
+            synchronize: process.env.DB_SYNC !== "false",
         })
+
         try {
-            await AppDataSource.initialize()
-            await AppDataSource.synchronize()
-            console.log("Data Source has been initialized! and Database synchronized!")
+            await ds.initialize()
+            AppDataSource = ds
+            console.log("Data Source has been initialized!")
         } catch (error) {
+            AppDataSource = null
             console.error("Error during Data Source initialization", error)
+            throw error
         }
     }
-    return AppDataSource
+    return AppDataSource!
 }
-
 
 
 

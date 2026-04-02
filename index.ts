@@ -1,22 +1,28 @@
-import {Express} from "express"
-import express from "express"
+import "dotenv/config"
+import "reflect-metadata"
+import express, { type Express } from "express"
 import { GlobalError } from "./Src/Utilis/response/ErrorResponse"
 import { DBconnection } from "./Src/Utilis/DBconnection"
-import "reflect-metadata"
 import AuthRouter from "./Src/Modules/AuthModule/AuthRouter"
 import BookRouter from "./Src/Modules/Books/Book.router"
 import BorrowRouter from "./Src/Modules/Borrow/Borrow.router"
-import dotenv from "dotenv"
-dotenv.config({path:".env"})
+import { config } from "dotenv"
+import { resolve } from "path"
+
+config({ path: resolve("./config/.env.dev") })
 
 
 
 
 async function bootstrap(){
-    const app:Express = express()
+    const app: Express = express()
     app.use(express.json())
 
-    await DBconnection()
+    try {
+        await DBconnection()
+    } catch {
+        process.exit(1)
+    }
 
 
     app.use("/api/v1/auth",    AuthRouter)
@@ -26,9 +32,12 @@ async function bootstrap(){
     app.use(GlobalError)
 
 
-    app.listen(3000,()=>{
-        console.log("Server is running on port 3000")
+    const port = Number(process.env.PORT) || 3000
+    app.listen(port,()=>{
+        console.log(`Server is running on port ${port}`)
     })
 }
 
 bootstrap()
+
+
