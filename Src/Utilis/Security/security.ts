@@ -132,7 +132,7 @@ export const Decoded = async ({ Authorization,
     })
     const decodedJti = decoded.jti
 
-    if (!decoded.iat || !decoded._id) {
+    if (!decoded.iat || !decoded.id) {
         throw new UnauthorizedException(" invalid token payload") 
     }
 

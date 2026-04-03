@@ -9,6 +9,7 @@ import {
 } from "../../Utilis/response/ErrorResponse";
 import { SuccesResponse } from "../../Utilis/response/SucessResponse";
 import { BorrowRepositry } from "../../Utilis/DatabasePattern/BorrowRepositry";
+import { Borrowing } from "../../Schema/Borrowing.Entity";
 
 
 class BorrowService {
@@ -17,7 +18,7 @@ class BorrowService {
     private bookRepo = new BookRepositry();
 
 
-    private async ExportCSV(res: Response, Data: any[], filename: string):Promise<Response> {
+    private async ExportCSV(res: Response, Data: any[], filename: string): Promise<Response> {
 
         try {
             if (!Data.length) {
@@ -43,7 +44,7 @@ class BorrowService {
 
             res.setHeader("Content-Type", "text/csv; charset=utf-8");
             res.setHeader("Content-Disposition", `attachment; filename="${filename}.csv"`);
-            return res.send(csv) 
+            return res.send(csv)
 
         } catch (err) {
             throw new BadRequestException("failed to export csv");
@@ -75,13 +76,17 @@ class BorrowService {
             throw new BadRequestException("no copies available");
         }
 
+
+
         const alreadyOut = await this.borrowRepo.findOne({
             filter: {
                 user: { id: req.user!.id },
                 book: { id: bookId },
-                returnedAt: Not(IsNull()),
+                returnedAt: IsNull(),
             },
         });
+
+
 
         if (alreadyOut) {
             throw new ConflictException("this book is already checked out to you");
@@ -117,15 +122,22 @@ class BorrowService {
     /** Return a book. Only the borrower who checked it out (or you can extend for admin). */
     returnBorrow = async (req: Request, res: Response, next: NextFunction): Promise<Response> => {
 
-        const { BookId } = req.params
+        const { BookId } = req.params;
 
         const CheckBorrowing = await this.borrowRepo.findOne({
             filter: {
                 user: { id: req.user!.id },
-                book: { id: Number(BookId) },
+                book: { id: BookId as unknown as number },
             },
-            select: { id: true, returnedAt: true, user: { id: true }, book: { id: true } }
+            select: {
+                id: true,
+                returnedAt: true,
+                book: { id: true, availableQuantity: true },
+            },
+            options: { relations: { book: true } },
         });
+
+        console.log(CheckBorrowing);
 
         if (!CheckBorrowing) {
             throw new NotFoundException("Sorry there is no borrowing record for this book by you");
@@ -143,6 +155,7 @@ class BorrowService {
         if (!updated) {
             throw new BadRequestException("failed to return");
         }
+
 
         const book = CheckBorrowing.book;
 
@@ -162,13 +175,15 @@ class BorrowService {
         const Borrowings = await this.borrowRepo.paginate({
             filter: {
                 user: { id: req.user!.id },
-                returnedAt: Not(IsNull())
+                returnedAt: IsNull()
             },
             relations: { book: true, user: true },
             page: Number(page),
             size: Number(size),
             order: { borrowedAt: "DESC" },
         });
+
+        console.log(Borrowings);
 
         const ListeBooks = Borrowings.result.map((Borrowings: any) => ({
             UserName: Borrowings.user.fullname,
@@ -177,11 +192,13 @@ class BorrowService {
             author: Borrowings.book.author,
             title: Borrowings.book.title,
             borrowedAt: Borrowings.borrowedAt,
-            dueDate: Borrowings.dueDate,
+            DeadlineDate: Borrowings.DeadlineDate,
             returnedAt: Borrowings.returnedAt,
         }))
 
-        return SuccesResponse({ res, data: { ListeBooks } });
+
+
+        return SuccesResponse({ res, data: { ListeBooks, countdoc: Borrowings.countdoc, pages: Borrowings.pages, currentpage: Borrowings.currentpage, size: Borrowings.size } });
     };
 
     ListBooksOverdue = async (req: Request, res: Response, next: NextFunction): Promise<Response> => {
@@ -197,6 +214,8 @@ class BorrowService {
             size: Number(size),
             order: { DeadlineDate: "ASC" },
         });
+
+        console.log(Borrowings);
 
 
         const ListeBooks = Borrowings.result.map((Borrowings: any) => ({
@@ -248,70 +267,54 @@ class BorrowService {
 
         const ListeBooks = await this.borrowRepo.rawQuery(sql, [req.user!.id, pageSize, skip]);
 
+        console.log(ListeBooks);
         return SuccesResponse({ res, data: { ListeBooks } });
     };
 
-    // BorrowingAnalyticsByPeriod = async (
-    //     req: Request,
-    //     res: Response,
-    //     next: NextFunction
-    // ): Promise<Response> => {
-    //     const { startDate, endDate } = req.query as {
-    //         startDate: string;
-    //         endDate: string;
-    //     };
+    BorrowingAnalyticsByPeriod = async (
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ): Promise<Response> => {
+        const { startDate, endDate } = req.query as {
+            startDate: string;
+            endDate: string;
+        };
 
-    //     const start = new Date(startDate);
-    //     const end = new Date(endDate);
+        const start = new Date(startDate);
+        const end = new Date(endDate);
 
-    //     const [totals] = await this.borrowRepo.rawQuery<{
-    //         totalBorrowed: number;
-    //         totalReturned: number;
-    //         totalOverdueOpen: number;
-    //     }>(
-    //        `
-    //         SELECT
-    //             SUM(CASE WHEN br.borrowedAt BETWEEN ? AND ? THEN 1 ELSE 0 END) AS totalBorrowed,
-    //             SUM(CASE WHEN br.returnedAt IS NOT NULL AND br.returnedAt BETWEEN ? AND ? THEN 1 ELSE 0 END) AS totalReturned,
-    //             SUM(CASE WHEN br.returnedAt IS NULL AND br.DeadlineDate < NOW() AND br.borrowedAt BETWEEN ? AND ? THEN 1 ELSE 0 END) AS totalOverdueOpen
-    //         FROM BorrowingsTable br
-    //         `,
-    //         [start, end, start, end, start, end]
-    //     );
 
-    //     const dailyBorrowing = await this.borrowRepo.rawQuery<{
-    //         day: string;
-    //         borrowedCount: number;
-    //         returnedCount: number;
-    //     }>(
-    //         `
-    //         SELECT
-    //             DATE(br.borrowedAt) AS day,
-    //             COUNT(*) AS borrowedCount,
-    //             SUM(CASE WHEN br.returnedAt IS NOT NULL THEN 1 ELSE 0 END) AS returnedCount
-    //         FROM BorrowingsTable br
-    //         WHERE br.borrowedAt BETWEEN ? AND ?
-    //         GROUP BY DATE(br.borrowedAt)
-    //         ORDER BY day ASC
-    //         `,
-    //         [start, end]
-    //     );
+        const rows = await this.borrowRepo.rawQuery(
+            `
+        SELECT
+            u.fullname AS userName,
+            u.email AS userEmail,
+            bk.title AS bookTitle,
+            bk.ISBN AS isbn,
+            DATE_FORMAT(br.borrowedAt, '%Y-%m-%d %H:%i:%s') AS borrowedAt,
+            DATE_FORMAT(br.BorrowDuration, '%Y-%m-%d %H:%i:%s') AS BorrowDuration,
+            DATE_FORMAT(br.DeadlineDate, '%Y-%m-%d %H:%i:%s') AS DeadlineDate,
+           CASE
+              WHEN br.returnedAt IS NULL THEN NULL
+              ELSE DATE_FORMAT(br.returnedAt, '%Y-%m-%d %H:%i:%s')
+          END AS returnedAt
+        FROM BorrowingsTable br
+        INNER JOIN UsersTable u ON u.id = br.user_id
+        INNER JOIN BooksTable bk ON bk.id = br.book_id
+        WHERE br.borrowedAt >= ?
+          AND br.borrowedAt < ?
+        ORDER BY br.DeadlineDate ASC
+        `,
+            [start, end]
+        );
+        return await this.ExportCSV(res, rows as Record<string, any>[], "borrowing-analytics-by-period");
+    };
 
-    //     return SuccesResponse({
-    //         res,
-    //         data: {
-    //             period: { startDate: start, endDate: end },
-    //             totals: totals ?? {
-    //                 totalBorrowed: 0,
-    //                 totalReturned: 0,
-    //                 totalOverdueOpen: 0,
-    //             },
-    //             dailyBorrowing,
-    //         },
-    //     });
-    // };
 
-    
+
+
+
     ExportLastMonthOverdue = async (
         req: Request,
         res: Response,
@@ -328,9 +331,12 @@ class BorrowService {
                 u.email AS userEmail,
                 bk.title AS bookTitle,
                 bk.ISBN AS isbn,
-                br.borrowedAt,
-                br.DeadlineDate,
-                br.returnedAt
+                DATE_FORMAT(br.borrowedAt, '%Y-%m-%d %H:%i:%s') AS borrowedAt,
+                DATE_FORMAT(br.DeadlineDate, '%Y-%m-%d %H:%i:%s') AS DeadlineDate,
+               CASE
+                  WHEN br.returnedAt IS NULL THEN NULL
+                  ELSE DATE_FORMAT(br.returnedAt, '%Y-%m-%d %H:%i:%s')
+              END AS returnedAt
             FROM BorrowingsTable br
             INNER JOIN UsersTable u ON u.id = br.user_id
             INNER JOIN BooksTable bk ON bk.id = br.book_id
@@ -361,10 +367,13 @@ class BorrowService {
                 u.email AS userEmail,
                 bk.title AS bookTitle,
                 bk.ISBN AS isbn,
-                br.borrowedAt,
-                br.BorrowDuration,
-                br.DeadlineDate,
-                br.returnedAt
+                DATE_FORMAT(br.borrowedAt, '%Y-%m-%d %H:%i:%s') AS borrowedAt,
+                DATE_FORMAT(br.BorrowDuration, '%Y-%m-%d %H:%i:%s') AS BorrowDuration,
+                DATE_FORMAT(br.DeadlineDate, '%Y-%m-%d %H:%i:%s') AS DeadlineDate,
+               CASE
+                  WHEN br.returnedAt IS NULL THEN NULL
+                  ELSE DATE_FORMAT(br.returnedAt, '%Y-%m-%d %H:%i:%s')
+              END AS returnedAt
             FROM BorrowingsTable br
             INNER JOIN UsersTable u ON u.id = br.user_id
             INNER JOIN BooksTable bk ON bk.id = br.book_id

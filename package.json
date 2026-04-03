@@ -2,15 +2,17 @@
   "name": "library",
   "version": "1.0.0",
   "description": "Library-mangment",
-  "main": "index.js",
+  "main": "dist/index.js",
+  "type": "commonjs",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start:dev": "concurrently \"tsc --watch \" \"node --watch dist/index.js\" "
   },
   "author": "Alaa",
   "license": "ISC",
   "devDependencies": {
     "@types/bcrypt": "^6.0.0",
     "@types/express": "^5.0.6",
+    "@types/express-rate-limit": "^5.1.3",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.1.0",
     "@types/nodemailer": "^7.0.11",
@@ -18,9 +20,13 @@
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
+    "concurrently": "^9.2.1",
+    "csv-stringify": "^6.7.0",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.3.2",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.1.1",
+    "mysql2": "^3.20.0",
     "nodemailer": "^8.0.4",
     "reflect-metadata": "^0.2.2",
     "typeorm": "^0.3.28",

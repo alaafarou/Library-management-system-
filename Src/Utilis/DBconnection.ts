@@ -20,9 +20,9 @@ export const DBconnection = async (): Promise<DataSource> => {
             port: Number(process.env.DB_PORT) || 3306,
             username: process.env.DB_USER ?? "root",
             password: process.env.DB_PASSWORD ?? "",
-            database: process.env.DB_NAME ?? "library",
+            database: process.env.DB_NAME ?? "library_managment_system",
             entities: [User, Book, Borrowing, Otp, Token],
-            synchronize: process.env.DB_SYNC !== "false",
+            // synchronize: process.env.DB_SYNC !== "false",
         })
 
         try {

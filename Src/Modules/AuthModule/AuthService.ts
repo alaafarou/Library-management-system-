@@ -39,7 +39,6 @@ class AuthenticationService {
         if (!Otp) {
             throw new BadRequestException("failed to generate otp for confirm email")
         }
-
     }
 
     Singup = async (req: Request, res: Response, next: NextFunction): Promise<Response> => {

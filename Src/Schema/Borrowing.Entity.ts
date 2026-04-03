@@ -11,9 +11,9 @@ import {
 import { User } from "./User.Entity";
 import { Book } from "./Book.Entity";
 
-@Entity({ name: "BorrowingsTable" })
-@Index("idx_borrowings_user_book", ["user", "book"])
-@Index("idx_borrowings_due", ["dueDate"])
+@Entity({ name: "BorrowingsTable"  })
+@Index("idx_borrowings_user_book", ["user", "book"], { unique: true })
+@Index("idx_borrowings_DeadlineDate", ["DeadlineDate"])
 export class Borrowing {
     @PrimaryGeneratedColumn()
     id!: number;
@@ -39,6 +39,6 @@ export class Borrowing {
     @Column({ type: "datetime", nullable: true })
     returnedAt!: Date | null;
 
-    @UpdateDateColumn({ type: "datetime" })
-    updatedAt!: Date;
+    @CreateDateColumn({ type: "datetime" })
+    createdAt!: Date;
 }

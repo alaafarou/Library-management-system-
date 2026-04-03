@@ -16,7 +16,6 @@ export const SingupValidation = {
             email: z.string().email("Invalid email format"),
             password: passwordSchema,
             confirmPassword: z.string(),
-            phoneNumber: z.string().min(8, "phoneNumber is required"),
             Role: z.nativeEnum(RoleEnum).optional(),
         })
         .superRefine((data, ctx) => {

@@ -2,13 +2,18 @@ import { DeepPartial, EntityTarget, FindOneOptions, FindOptionsOrder, FindOption
 import { AppDataSource } from "../DBconnection";
 
 export abstract class DatabaseRepositry<TDocument extends ObjectLiteral> {
-    protected readonly model: Repository<TDocument>;
+    private readonly entityTarget: EntityTarget<TDocument>;
 
     constructor(entity: EntityTarget<TDocument>) {
-        if (!AppDataSource) {
+        this.entityTarget = entity;
+    }
+
+    /** Lazy: services are often constructed at import time, before `DBconnection()` runs. */
+    protected get model(): Repository<TDocument> {
+        if (!AppDataSource?.isInitialized) {
             throw new Error("AppDataSource is not initialized. Call DBconnection() first.");
         }
-        this.model = AppDataSource.getRepository(entity);
+        return AppDataSource.getRepository(this.entityTarget);
     }
 
     async findOne({

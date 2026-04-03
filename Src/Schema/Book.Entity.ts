@@ -10,6 +10,8 @@ import {
 
 @Entity({ name: "BooksTable" })
 @Index("idx_books_isbn", ["ISBN"], { unique: true })
+@Index("idx_books_title", ["title"], { unique: true })
+@Index("idx_books_author", ["author"])
 export class Book {
     @PrimaryGeneratedColumn()
     id!: number;
@@ -20,7 +22,7 @@ export class Book {
     @Column({ type: "varchar", length: 255, nullable: false })
     author!: string ;
 
-    @Column({ type: "varchar", length: 32, nullable: false })
+    @Column({ type: "varchar", length: 32, nullable: false  })
     ISBN!: string;
 
     /** Copies available to borrow; update in checkout/return logic. */

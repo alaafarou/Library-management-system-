@@ -6,21 +6,22 @@ import { DBconnection } from "./Src/Utilis/DBconnection"
 import AuthRouter from "./Src/Modules/AuthModule/AuthRouter"
 import BookRouter from "./Src/Modules/Books/Book.router"
 import BorrowRouter from "./Src/Modules/Borrow/Borrow.router"
+import { RateLimiter } from "./Src/middlwares/rateLimiter.middleware"
 import { config } from "dotenv"
 import { resolve } from "path"
 
 config({ path: resolve("./config/.env.dev") })
 
 
-
-
 async function bootstrap(){
     const app: Express = express()
     app.use(express.json())
+    app.use(RateLimiter)
 
     try {
         await DBconnection()
-    } catch {
+    } catch (err) {
+        console.error("Database connection failed:", err)
         process.exit(1)
     }
 

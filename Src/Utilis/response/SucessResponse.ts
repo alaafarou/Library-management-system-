@@ -1,4 +1,4 @@
-import type { Response, Request, NextFunction } from "express"
+import type { Response } from "express"
 
 export const SuccesResponse = <T=any>(
     {res,message="Done",statuscode=200,data}:

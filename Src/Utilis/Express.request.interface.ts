@@ -5,6 +5,5 @@ declare module "express-serve-static-core"
 {    interface Request {
         user?: User,
         decoded?: JwtPayload,
-        file?: Express.Multer.File,
     }
 }

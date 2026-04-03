@@ -1,6 +1,5 @@
 import {
     BeforeInsert,
-    Check,
     Column,
     CreateDateColumn,
     Entity,
@@ -20,8 +19,6 @@ import type { Borrowing } from "./Borrowing.Entity";
 
 @Entity({ name: 'UsersTable' })
 @Index('idx_users_email', ['email'], { unique: true }) // unique non clustered index on the email column
-@Index('idx_users_phoneNumber', ['phoneNumber'], { unique: true }) // unique non clustered index on the phoneNumber column
-@Check(`(provider = 'google' AND password IS NULL) OR (provider = 'system' AND password IS NOT NULL)`)
 
 
 export class User {

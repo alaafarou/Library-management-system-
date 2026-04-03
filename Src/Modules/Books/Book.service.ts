@@ -1,7 +1,7 @@
 import type { Request, Response, NextFunction } from "express";
 import { BookRepositry } from "../../Utilis/DatabasePattern/BookRepositry";
 import { SuccesResponse } from "../../Utilis/response/SucessResponse";
-import { BadRequestException, NotFoundException } from "../../Utilis/response/ErrorResponse";
+import { BadRequestException, ConflictException, NotFoundException } from "../../Utilis/response/ErrorResponse";
 import {  FindOptionsWhere, Like } from "typeorm";
 import { Book } from "../../Schema/Book.Entity";
 
@@ -10,6 +10,14 @@ class BookService {
 
     create = async (req: Request, res: Response, next: NextFunction): Promise<Response> => {
         const { title, author, ISBN, availableQuantity, shelfLocation } = req.body;
+
+        const existingBook = await this.bookRepo.findOne({
+            filter: { ISBN , title },
+        });
+        if (existingBook) {
+            throw new ConflictException("book already exists");
+        }
+
         const [book] = await this.bookRepo.create({
             data: [
                 {

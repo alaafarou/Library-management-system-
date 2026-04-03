@@ -1,0 +1,1271 @@
+openapi: 3.0.3
+info:
+  title: Library Management System API
+  description: |
+    REST API for a Library Management System built with **Node.js**, **Express**, **TypeORM**, and **MySQL**.
+
+    ### Authentication
+    - All protected endpoints require a **Bearer** token in the `Authorization` header.
+    - Tokens are obtained via the **Login** endpoint.
+    - Two roles exist: `user` (borrower) and `admin` (library staff).
+
+    ### Modules
+    | Module | Prefix | Description |
+    |--------|--------|-------------|
+    | Auth | `/api/v1/auth` | Signup, email confirmation, login |
+    | Books | `/api/v1/books` | CRUD operations on books |
+    | Borrow | `/api/v1/borrows` | Checkout, return, overdue lists, CSV exports |
+
+    ### Error Handling
+    All errors pass through a **global error middleware** (`GlobalError`) and return this shape:
+    ```json
+    {
+      "stack": "...(dev only)...",
+      "err_message": "human-readable message",
+      "cause": null | [...validation issues...],
+      "error": { "statuscode": 400, "name": "BadRequestException" }
+    }
+    ```
+
+    **Exception classes used:**
+    | Class | HTTP Code | When |
+    |-------|-----------|------|
+    | `BadRequestException` | 400 | Validation failure, bad input, operation failed |
+    | `UnauthorizedException` | 401 | Missing/invalid JWT token |
+    | `ForbiddenException` | 403 | Role not permitted for the endpoint |
+    | `NotFoundException` | 404 | Resource not found |
+    | `ConflictException` | 409 | Duplicate resource (email, checkout) |
+
+    **Validation errors** (Zod) include a `cause` array with per-field issues:
+    ```json
+    {
+      "err_message": "validation Error",
+      "cause": [
+        {
+          "key": "body",
+          "issues": [
+            { "message": "Password must be at least 8 characters", "path": ["password"] }
+          ]
+        }
+      ],
+      "error": { "statuscode": 400, "name": "BadRequestException" }
+    }
+    ```
+  version: 1.0.0
+  contact:
+    name: Alaa Farouk
+
+servers:
+  - url: http://localhost:3000
+    description: Local development
+
+tags:
+  - name: Auth
+    description: Registration, email verification, and login
+  - name: Books
+    description: Book catalogue management (admin) and listing (admin + user)
+  - name: Borrow
+    description: Borrowing lifecycle — checkout, return, overdue tracking, reports
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    # ---------- Request bodies ----------
+    SignupBody:
+      type: object
+      required: [fullname, email, password, confirmPassword]
+      properties:
+        fullname:
+          type: string
+          minLength: 2
+          maxLength: 50
+          example: Alaa Farouk
+        email:
+          type: string
+          format: email
+          example: alaa@example.com
+        password:
+          type: string
+          minLength: 8
+          maxLength: 20
+          description: "Must contain uppercase, lowercase, digit, and special char (@$!%*?&)"
+          example: Pa$$w0rd!
+        confirmPassword:
+          type: string
+          example: Pa$$w0rd!
+        Role:
+          type: string
+          enum: [user, admin]
+          default: user
+
+    ConfirmEmailBody:
+      type: object
+      required: [email, Code]
+      properties:
+        email:
+          type: string
+          format: email
+          example: alaa@example.com
+        Code:
+          type: string
+          pattern: '^\d{6}$'
+          example: "482910"
+
+    LoginBody:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: alaa@example.com
+        password:
+          type: string
+          example: Pa$$w0rd!
+
+    CreateBookBody:
+      type: object
+      required: [title, ISBN, availableQuantity, shelfLocation]
+      properties:
+        title:
+          type: string
+          maxLength: 255
+          example: Clean Code
+        author:
+          type: string
+          maxLength: 255
+          example: Robert C. Martin
+        ISBN:
+          type: string
+          maxLength: 32
+          example: "9780132350884"
+        availableQuantity:
+          type: integer
+          minimum: 0
+          example: 10
+        shelfLocation:
+          type: string
+          maxLength: 255
+          example: North-Wing-B3-S12
+
+    UpdateBookBody:
+      type: object
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          maxLength: 255
+        author:
+          type: string
+          maxLength: 255
+          nullable: true
+        ISBN:
+          type: string
+          maxLength: 32
+        availableQuantity:
+          type: integer
+          minimum: 0
+        shelfLocation:
+          type: string
+          maxLength: 255
+
+    CheckoutBody:
+      type: object
+      required: [bookId, loanDays]
+      properties:
+        bookId:
+          type: integer
+          example: 1
+        loanDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+          example: 14
+
+    # ---------- Response shapes ----------
+
+    # SuccesResponse({ res, message, statuscode, data })
+    # → { message: "Done", data: ... }
+    SuccessMessage:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Done
+        data:
+          description: Optional payload (omitted when there is nothing to return)
+
+    LoginResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Done
+        data:
+          type: object
+          properties:
+            AcessToken:
+              type: string
+              example: eyJhbGciOi...
+            RefreshToken:
+              type: string
+              example: eyJhbGciOi...
+
+    # ---------- Error shapes ----------
+    # GlobalError handler produces:
+    #   { stack?, err_message, cause?, error }
+    # where `cause` varies per exception type.
+
+    # Generic application error (BadRequest / NotFound / Conflict / Forbidden / Unauthorized)
+    ApplicationError:
+      type: object
+      description: |
+        Produced by the `GlobalError` middleware.
+        `stack` is only present when `MOD=dev`.
+      properties:
+        stack:
+          type: string
+          description: Stack trace (dev mode only)
+          example: "BadRequestException: no copies available\n    at checkout (...)"
+        err_message:
+          type: string
+          description: Human-readable error message
+          example: no copies available
+        cause:
+          description: Extra context; null for simple errors, array for validation errors
+        error:
+          type: object
+          properties:
+            statuscode:
+              type: integer
+              example: 400
+            name:
+              type: string
+              example: BadRequestException
+
+    # Zod validation error — thrown by the validation middleware as
+    # BadRequestException("validation Error", validationErrors)
+    # `cause` is an array of per-key issues.
+    ValidationError:
+      type: object
+      description: |
+        Thrown when Zod validation fails.
+        `cause` contains an array of objects, one per request key (body / params / query)
+        that failed validation.
+      properties:
+        stack:
+          type: string
+          description: Stack trace (dev mode only)
+        err_message:
+          type: string
+          example: validation Error
+        cause:
+          type: array
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+                description: Which part of the request failed (body, params, query, headers)
+                enum: [body, params, query, headers]
+                example: body
+              issues:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    message:
+                      type: string
+                      example: Password must be at least 8 characters
+                    path:
+                      type: array
+                      items:
+                        type: string
+                      example: ["password"]
+        error:
+          type: object
+          properties:
+            statuscode:
+              type: integer
+              example: 400
+            name:
+              type: string
+              example: BadRequestException
+      example:
+        err_message: validation Error
+        cause:
+          - key: body
+            issues:
+              - message: Password must be at least 8 characters
+                path: [password]
+              - message: Invalid email format
+                path: [email]
+        error:
+          statuscode: 400
+          name: BadRequestException
+
+    # 401 Unauthorized — missing or invalid token
+    UnauthorizedError:
+      type: object
+      properties:
+        err_message:
+          type: string
+          example: missing authorization header
+        cause:
+          type: object
+          properties:
+            key:
+              type: string
+              example: headers
+            issues:
+              type: array
+              items:
+                type: object
+                properties:
+                  path:
+                    type: string
+                    example: authorization
+                  message:
+                    type: string
+                    example: missing authorization header
+        error:
+          type: object
+          properties:
+            statuscode:
+              type: integer
+              example: 400
+            name:
+              type: string
+              example: BadRequestException
+
+    # 403 Forbidden — role not allowed
+    ForbiddenError:
+      type: object
+      properties:
+        err_message:
+          type: string
+          example: this is not authorized account
+        error:
+          type: object
+          properties:
+            statuscode:
+              type: integer
+              example: 403
+            name:
+              type: string
+              example: ForbiddenException
+
+    # 500 Internal / catch-all
+    InternalError:
+      type: object
+      properties:
+        err_message:
+          type: string
+          example: something went wrong
+        error:
+          type: object
+
+    BookObject:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        author:
+          type: string
+        ISBN:
+          type: string
+        availableQuantity:
+          type: integer
+        shelfLocation:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    BookResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Done
+        data:
+          type: object
+          properties:
+            book:
+              $ref: '#/components/schemas/BookObject'
+
+    BookListResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Done
+        data:
+          type: object
+          properties:
+            result:
+              type: array
+              items:
+                $ref: '#/components/schemas/BookObject'
+            countdoc:
+              type: integer
+            pages:
+              type: integer
+            currentpage:
+              type: integer
+            size:
+              type: integer
+
+    BorrowingObject:
+      type: object
+      properties:
+        id:
+          type: integer
+        borrowedAt:
+          type: string
+          format: date-time
+        BorrowDuration:
+          type: string
+          format: date-time
+        DeadlineDate:
+          type: string
+          format: date-time
+        returnedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    CheckoutResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Done
+        data:
+          type: object
+          properties:
+            borrowing:
+              $ref: '#/components/schemas/BorrowingObject'
+
+    BorrowedListItem:
+      type: object
+      properties:
+        UserName:
+          type: string
+        UserEmail:
+          type: string
+        ISBN:
+          type: string
+        author:
+          type: string
+        title:
+          type: string
+        borrowedAt:
+          type: string
+          format: date-time
+        DeadlineDate:
+          type: string
+          format: date-time
+        returnedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    OverdueListItem:
+      type: object
+      properties:
+        UserName:
+          type: string
+        UserEmail:
+          type: string
+        ISBN:
+          type: string
+        author:
+          type: string
+        title:
+          type: string
+        borrowedAt:
+          type: string
+          format: date-time
+        BorrowDuration:
+          type: string
+          format: date-time
+        DeadlineDate:
+          type: string
+          format: date-time
+        returnedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    # Kept as a generic alias so $ref links still resolve;
+    # points at the most common error shape.
+    ErrorResponse:
+      $ref: '#/components/schemas/ApplicationError'
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        example: 1
+    SizeParam:
+      name: size
+      in: query
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        example: 10
+
+paths:
+  # ==================== AUTH ====================
+  /api/v1/auth/signup:
+    post:
+      tags: [Auth]
+      summary: Register a new user
+      description: |
+        Creates a new user account and sends an OTP to the provided email for verification.
+        Password is hashed before storage. A confirmation email is sent automatically.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignupBody'
+      responses:
+        '201':
+          description: Account created; confirmation email sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessMessage'
+              example:
+                message: Email Created Successfully
+        '400':
+          description: Validation error (Zod) or creation failure
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ApplicationError'
+        '409':
+          description: User with this email already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationError'
+              example:
+                err_message: this user already created
+                error:
+                  statuscode: 409
+                  name: ConflictException
+
+  /api/v1/auth/confrimEmail:
+    post:
+      tags: [Auth]
+      summary: Confirm email with OTP
+      description: |
+        Verifies the user's email address using the 6-digit OTP sent during signup.
+        On success, `isConfirmed` is set to `true` and the OTP is marked as used.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmEmailBody'
+      responses:
+        '200':
+          description: Email confirmed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessMessage'
+              example:
+                message: Email confirmed successfully
+        '400':
+          description: Invalid or expired OTP / validation error
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ApplicationError'
+              examples:
+                validation:
+                  summary: Zod validation failure
+                  value:
+                    err_message: validation Error
+                    cause:
+                      - key: body
+                        issues:
+                          - message: OTP must be exactly 6 digits
+                            path: [Code]
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+                expired:
+                  summary: OTP code expired
+                  value:
+                    err_message: code expired
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+                invalid:
+                  summary: Wrong OTP code
+                  value:
+                    err_message: Invalid Otp
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+        '404':
+          description: Account not found or already confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationError'
+              example:
+                err_message: this account not created
+                error:
+                  statuscode: 404
+                  name: NotFoundException
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login and receive JWT tokens
+      description: |
+        Authenticates the user with email and password.
+        Returns an **Access Token** and a **Refresh Token**.
+        The user must be active and have a confirmed email.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginBody'
+      responses:
+        '200':
+          description: Login successful; tokens returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: Wrong password or validation error
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ApplicationError'
+              examples:
+                validation:
+                  summary: Zod validation failure
+                  value:
+                    err_message: validation Error
+                    cause:
+                      - key: body
+                        issues:
+                          - message: Invalid email format
+                            path: [email]
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+                wrong_password:
+                  summary: Wrong credentials
+                  value:
+                    err_message: sorry wrong password or Email
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+        '404':
+          description: Account not found, inactive, or not confirmed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationError'
+              example:
+                err_message: this account doesnt exists
+                error:
+                  statuscode: 404
+                  name: NotFoundException
+
+  # ==================== BOOKS ====================
+  /api/v1/books:
+    post:
+      tags: [Books]
+      summary: Create a new book
+      description: |
+        Adds a new book to the catalogue. Only accessible by **admin** users.
+        `title` and `ISBN` must be unique.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookBody'
+      responses:
+        '201':
+          description: Book created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookResponse'
+        '400':
+          description: Validation error or creation failure
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ApplicationError'
+              examples:
+                validation:
+                  summary: Zod validation failure
+                  value:
+                    err_message: validation Error
+                    cause:
+                      - key: body
+                        issues:
+                          - message: title is required
+                            path: [title]
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+                creation_failure:
+                  summary: Book creation failed
+                  value:
+                    err_message: failed to create book
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+        '401':
+          description: Missing or invalid Authorization header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnauthorizedError'
+        '403':
+          description: Not authorized (user role cannot create books)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForbiddenError'
+
+    get:
+      tags: [Books]
+      summary: List / search books (paginated)
+      description: |
+        Returns a paginated list of books. Supports optional **title**, **author**, and **ISBN** filters (partial match with LIKE).
+        Accessible by both **admin** and **user** roles.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+        - name: title
+          in: query
+          schema:
+            type: string
+            maxLength: 255
+          description: Partial title filter (LIKE %value%)
+        - name: author
+          in: query
+          schema:
+            type: string
+            maxLength: 255
+          description: Partial author filter (LIKE %value%)
+        - name: ISBN
+          in: query
+          schema:
+            type: string
+            maxLength: 32
+          description: Partial ISBN filter (LIKE %value%)
+      responses:
+        '200':
+          description: Paginated book list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookListResponse'
+
+  /api/v1/books/{id}:
+    patch:
+      tags: [Books]
+      summary: Update a book
+      description: |
+        Partially updates an existing book by ID. Only accessible by **admin** users.
+        At least one field must be provided in the request body.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          example: 42
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBookBody'
+      responses:
+        '200':
+          description: Book updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookResponse'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+        '401':
+          description: Missing or invalid Authorization header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnauthorizedError'
+        '403':
+          description: Not authorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForbiddenError'
+        '404':
+          description: Book not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationError'
+              example:
+                err_message: book not found
+                error:
+                  statuscode: 404
+                  name: NotFoundException
+
+  # ==================== BORROW ====================
+  /api/v1/borrows/checkout:
+    post:
+      tags: [Borrow]
+      summary: Checkout (borrow) a book
+      description: |
+        Creates a new borrowing record for the authenticated user.
+        - The book must exist and have `availableQuantity >= 1`.
+        - The user must not already have the same book checked out (unreturned).
+        - On success, `availableQuantity` is decremented by 1.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckoutBody'
+      responses:
+        '201':
+          description: Borrowing created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+        '400':
+          description: No copies available, validation error, or creation failure
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ApplicationError'
+              examples:
+                validation:
+                  summary: Zod validation failure
+                  value:
+                    err_message: validation Error
+                    cause:
+                      - key: body
+                        issues:
+                          - message: Required
+                            path: [bookId]
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+                no_copies:
+                  summary: No copies available
+                  value:
+                    err_message: no copies available
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+        '401':
+          description: Missing or invalid Authorization header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnauthorizedError'
+        '404':
+          description: Book not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationError'
+              example:
+                err_message: book not found
+                error:
+                  statuscode: 404
+                  name: NotFoundException
+        '409':
+          description: Book already checked out by this user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationError'
+              example:
+                err_message: this book is already checked out to you
+                error:
+                  statuscode: 409
+                  name: ConflictException
+
+  /api/v1/borrows/ReturnBook/{BookId}:
+    patch:
+      tags: [Borrow]
+      summary: Return a borrowed book
+      description: |
+        Marks a borrowing as returned by setting `returnedAt` to the current timestamp.
+        Increments the book's `availableQuantity` by 1.
+        Only the user who checked out the book can return it.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: BookId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          example: 42
+      responses:
+        '200':
+          description: Book returned successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckoutResponse'
+        '400':
+          description: Already returned or failed to update
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationError'
+                  - $ref: '#/components/schemas/ApplicationError'
+              examples:
+                validation:
+                  summary: Zod params validation failure
+                  value:
+                    err_message: validation Error
+                    cause:
+                      - key: params
+                        issues:
+                          - message: Number must be greater than 0
+                            path: [BookId]
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+                already_returned:
+                  summary: Book was already returned
+                  value:
+                    err_message: already returned
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+                failed:
+                  summary: Update failed
+                  value:
+                    err_message: failed to return
+                    error:
+                      statuscode: 400
+                      name: BadRequestException
+        '401':
+          description: Missing or invalid Authorization header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnauthorizedError'
+        '404':
+          description: No borrowing record found for this book by the current user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicationError'
+              example:
+                err_message: Sorry there is no borrowing record for this book by you
+                error:
+                  statuscode: 404
+                  name: NotFoundException
+
+  /api/v1/borrows/BorrowedBooks:
+    get:
+      tags: [Borrow]
+      summary: List current loans for the logged-in user
+      description: |
+        Returns all books currently checked out (not yet returned) by the authenticated user, with pagination.
+        Includes user info, book info, borrowing dates.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Paginated list of borrowed books
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Done
+                  data:
+                    type: object
+                    properties:
+                      ListeBooks:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/BorrowedListItem'
+                      countdoc:
+                        type: integer
+                      pages:
+                        type: integer
+                      currentpage:
+                        type: integer
+                      size:
+                        type: integer
+
+  /api/v1/borrows/OverdueBooks:
+    get:
+      tags: [Borrow]
+      summary: List overdue books (TypeORM query)
+      description: |
+        Returns all borrowings where `returnedAt IS NULL` and `DeadlineDate < NOW()`.
+        Uses the TypeORM repository `paginate` method. Accessible by **user** role.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Paginated list of overdue borrowings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Done
+                  data:
+                    type: object
+                    properties:
+                      ListeBooks:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/OverdueListItem'
+
+  /api/v1/borrows/OverdueBooks/sql:
+    get:
+      tags: [Borrow]
+      summary: List overdue books (raw SQL query)
+      description: |
+        Same as `/OverdueBooks` but uses a **raw SQL** query with explicit JOINs.
+        Filters by the current user's `user_id`. Accessible by **user** role.
+      security:
+        - BearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Paginated list of overdue borrowings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Done
+                  data:
+                    type: object
+                    properties:
+                      ListeBooks:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/OverdueListItem'
+
+  /api/v1/borrows/report/period:
+    get:
+      tags: [Borrow]
+      summary: Export borrowings by date period as CSV
+      description: |
+        Downloads a CSV file containing **all borrowings whose `borrowedAt` falls within the given date range**.
+        The client provides `startDate` and `endDate` as ISO date strings in query parameters
+        (e.g. `2026-01-01` or `2026-01-01T00:00:00.000Z`).
+
+        Accessible by **admin** only.
+        Dates in the CSV are formatted as `YYYY-MM-DD HH:mm:ss`.
+
+        **CSV columns:** userName, userEmail, bookTitle, isbn, borrowedAt, BorrowDuration, DeadlineDate, returnedAt
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: startDate
+          in: query
+          required: true
+          description: Start of period (inclusive). ISO date string, parsed via `z.coerce.date()`.
+          schema:
+            type: string
+            format: date
+            example: "2026-03-01"
+        - name: endDate
+          in: query
+          required: true
+          description: End of period (exclusive). ISO date string, parsed via `z.coerce.date()`.
+          schema:
+            type: string
+            format: date
+            example: "2026-04-01"
+      responses:
+        '200':
+          description: CSV file download
+          content:
+            text/csv:
+              schema:
+                type: string
+                example: |
+                  userName,userEmail,bookTitle,isbn,borrowedAt,BorrowDuration,DeadlineDate,returnedAt
+                  Alaa Farouk,alaa@example.com,Clean Code,9780132350884,2026-03-05 10:30:00,2026-04-14 10:30:00,2026-03-19 10:30:00,2026-03-18 14:00:00
+        '400':
+          description: Validation error (invalid or missing dates)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                err_message: validation Error
+                cause:
+                  - key: query
+                    issues:
+                      - message: Invalid date
+                        path: [startDate]
+                error:
+                  statuscode: 400
+                  name: BadRequestException
+        '401':
+          description: Missing or invalid Authorization header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnauthorizedError'
+        '403':
+          description: Not authorized (user role cannot access reports)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForbiddenError'
+
+  /api/v1/borrows/report/OverdueLastMonth:
+    get:
+      tags: [Borrow]
+      summary: Export last month's overdue borrowings as CSV
+      description: |
+        Downloads a CSV file containing all borrowings that were **overdue during the previous calendar month**.
+        Filter: `returnedAt IS NULL AND DeadlineDate` falls within last month.
+        Accessible by **admin** only.
+        Dates are formatted as `YYYY-MM-DD HH:mm:ss` in the CSV output.
+
+        **CSV columns:** userName, userEmail, bookTitle, isbn, borrowedAt, DeadlineDate, returnedAt
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: CSV file download
+          content:
+            text/csv:
+              schema:
+                type: string
+                example: |
+                  userName,userEmail,bookTitle,isbn,borrowedAt,DeadlineDate,returnedAt
+                  Alaa Farouk,alaa@example.com,Clean Code,9780132350884,2026-03-05 10:30:00,2026-03-15 10:30:00,
+        '401':
+          description: Missing or invalid Authorization header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnauthorizedError'
+        '403':
+          description: Not authorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForbiddenError'
+
+  /api/v1/borrows/report/borrowings-last-month:
+    get:
+      tags: [Borrow]
+      summary: Export all last month's borrowings as CSV
+      description: |
+        Downloads a CSV file containing **all borrowings created during the previous calendar month** (regardless of return status).
+        Accessible by **admin** only.
+        Dates are formatted as `YYYY-MM-DD HH:mm:ss` in the CSV output.
+
+        **CSV columns:** userName, userEmail, bookTitle, isbn, borrowedAt, BorrowDuration, DeadlineDate, returnedAt
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: CSV file download
+          content:
+            text/csv:
+              schema:
+                type: string
+                example: |
+                  userName,userEmail,bookTitle,isbn,borrowedAt,BorrowDuration,DeadlineDate,returnedAt
+                  Alaa Farouk,alaa@example.com,Clean Code,9780132350884,2026-03-01 09:00:00,2026-04-10 09:00:00,2026-03-15 09:00:00,2026-03-12 14:30:00
+        '401':
+          description: Missing or invalid Authorization header
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnauthorizedError'
+        '403':
+          description: Not authorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ForbiddenError'

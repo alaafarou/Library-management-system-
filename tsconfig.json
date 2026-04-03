@@ -1,8 +1,8 @@
 {
   // Visit https://aka.ms/tsconfig to read more about this file
   "compilerOptions": {
-    // File Layout
-    "rootDir": "./src",
+    // File Layout — project uses `Src/` and `index.ts` at repo root (not `./src`)
+    "rootDir": ".",
     "outDir": "./dist",
     "removeComments": true,
     // Environment Settings
@@ -39,5 +39,7 @@
     "esModuleInterop":true,
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
-  }
+  },
+  "include": ["index.ts", "Src/**/*.ts"],
+  "exclude": ["node_modules", "dist"]
 }

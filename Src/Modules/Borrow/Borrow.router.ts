@@ -6,6 +6,7 @@ import BorrowService from "./Borrow.service";
 import {
     checkoutBorrowValidation,
     PagingValidation,
+    reportPeriodValidation,
     returnBorrowValidation
 } from "./Borrow.validation";
 
@@ -33,33 +34,33 @@ BorrowRouter.get(
 
 BorrowRouter.get(
     "/OverdueBooks",
-    Authorization({ AcessRoles: [RoleEnum.admin] }),
+    Authorization({ AcessRoles: [ RoleEnum.user] }),
     validation(PagingValidation),
     BorrowService.ListBooksOverdue
 );
 
-// BorrowRouter.get(
-//     "/reports/period",
-//     Authorization({ AcessRoles: [RoleEnum.admin] }),
-//     validation(reportPeriodValidation),
-//     BorrowService.BorrowingAnalyticsByPeriod
-// );
+BorrowRouter.get(
+    "/report/period",
+    Authorization({ AcessRoles: [RoleEnum.admin] }),
+    validation(reportPeriodValidation),
+    BorrowService.BorrowingAnalyticsByPeriod
+);
 
 
 BorrowRouter.get(
-    "/reports/export/overdue-last-month",
+    "/report/OverdueLastMonth",
     Authorization({ AcessRoles: [RoleEnum.admin] }),
     BorrowService.ExportLastMonthOverdue
 );
 
 BorrowRouter.get(
-    "/reports/export/borrowings-last-month",
+    "/report/borrowings-last-month",
     Authorization({ AcessRoles: [RoleEnum.admin] }),
     BorrowService.ExportLastMonthBorrowings
 );
 
 BorrowRouter.patch(
-    "/:id/ReturnBook",
+    "/ReturnBook/:BookId",
     Authorization({ AcessRoles: [RoleEnum.user] }),
     validation(returnBorrowValidation),
     BorrowService.returnBorrow

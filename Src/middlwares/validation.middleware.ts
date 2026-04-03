@@ -20,9 +20,7 @@ export const validation = (Schema: validationSchema) => {
 
         for (const key of Object.keys(Schema) as ReqKeysTypes[]) {
 
-            if (req.file) {
-                req.body.image = req.file
-            }
+      
 
             if (!Schema[key]) continue;
             const validationResult = Schema[key].safeParse(req[key])
